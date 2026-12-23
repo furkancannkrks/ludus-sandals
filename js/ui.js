@@ -1,4 +1,4 @@
-// DOM rendering helpers for Ludus views, modals, and toast notifications
+// DOM rendering helpers for Ludus views, 3D combat HUD, modals, and toast notifications
 
 import {
   ITEMS,
@@ -285,4 +285,59 @@ export function renderPoliticsTab(state) {
       </div>
     `;
   }).join('');
+}
+
+export function renderCombatHud(combat) {
+  const p = combat.player;
+  const e = combat.enemy;
+
+  document.getElementById('c-player-name').textContent = `${p.name} "${p.epithet}"`;
+  const stanceObj = COMBAT_STANCES.find((s) => s.id === p.combatStance);
+  document.getElementById('c-player-stance').textContent = stanceObj ? stanceObj.label : 'Balanced';
+
+  document.getElementById('c-enemy-name').textContent = `${e.name} "${e.epithet}"`;
+  document.getElementById('c-enemy-level').textContent = `Lv. ${e.level}`;
+
+  const setBar = (barId, txtId, val, max) => {
+    const pct = max > 0 ? Math.max(0, Math.min(100, Math.round((val / max) * 100))) : 0;
+    document.getElementById(barId).style.width = `${pct}%`;
+    document.getElementById(txtId).textContent = `${val}/${max}`;
+  };
+
+  setBar('c-p-hp', 'c-p-hp-txt', Math.round(p.hp), p.maxHp);
+  setBar('c-p-arm', 'c-p-arm-txt', Math.round(p.armor), p.maxArmor);
+  setBar('c-p-stm', 'c-p-stm-txt', Math.round(p.stamina), p.maxStamina);
+
+  setBar('c-e-hp', 'c-e-hp-txt', Math.round(e.hp), e.maxHp);
+  setBar('c-e-arm', 'c-e-arm-txt', Math.round(e.armor), e.maxArmor);
+  setBar('c-e-stm', 'c-e-stm-txt', Math.round(e.stamina), e.maxStamina);
+
+  document.getElementById('c-round-txt').textContent = `${Math.floor(combat.elapsed)}s • Distance: ${combat.getDistance().toFixed(1)}m`;
+  document.getElementById('c-hype-txt').textContent = `${Math.round(combat.crowdHype)}%`;
+  document.getElementById('c-hype-bar').style.width = `${Math.round(combat.crowdHype)}%`;
+
+  const turnTxt = document.getElementById('c-turn-txt');
+  if (combat.isFinished) {
+    turnTxt.textContent = combat.winner === 'player' ? '🏆 VICTORY!' : '💀 DEFEAT';
+    turnTxt.style.color = combat.winner === 'player' ? '#f4d35e' : '#ff8e8e';
+  } else if (combat.autoMode) {
+    turnTxt.textContent = '🤖 Semi-Auto Active';
+    turnTxt.style.color = '#f4d35e';
+  } else {
+    turnTxt.textContent = '⚔️ REAL-TIME COMBAT';
+    turnTxt.style.color = '#96e6ad';
+  }
+
+  const btns = document.querySelectorAll('#combat-btn-grid button');
+  btns.forEach((b) => {
+    const isSurrender = b.dataset.action === 'surrender';
+    b.disabled = combat.isFinished || (combat.autoMode && !isSurrender);
+  });
+
+  const logEl = document.getElementById('combat-log-list');
+  const logHtml = combat.logs.map((l) => `<li class="${l.type || ''}">${l.text}</li>`).join('');
+  if (logEl.dataset.lastHtml !== logHtml) {
+    logEl.innerHTML = logHtml;
+    logEl.dataset.lastHtml = logHtml;
+  }
 }

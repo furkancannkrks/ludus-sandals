@@ -1,8 +1,14 @@
-// Main entry point: Ludus state orchestration, modals, and UI event bindings
+// Main entry point: Ludus state orchestration, 3D Arena match lifecycle, modals, and input bindings
 
-import { ITEMS, SLOT_LABELS } from './data.js';
+import { ITEMS, SLOT_LABELS, ENEMY_TEMPLATES } from './data.js';
 import { sound } from './audio.js';
-import { computeDerivedStats, syncGladiatorCaps, spendStatPoint } from './gladiator.js';
+import {
+  computeDerivedStats,
+  syncGladiatorCaps,
+  grantXp,
+  spendStatPoint,
+  createEnemyFromTemplate
+} from './gladiator.js';
 import { createInitialState, saveGame, loadGame, clearSave } from './state.js';
 import {
   addLudusLog,
@@ -17,6 +23,8 @@ import {
   doPoliticsAction,
   buyLudusUpgrade
 } from './ludus.js';
+import { CombatEngine } from './combat.js';
+import { ArenaRenderer } from './renderer.js';
 import {
   showToast,
   openModal,
@@ -25,10 +33,29 @@ import {
   renderRoster,
   renderArenaTab,
   renderMarketTab,
-  renderPoliticsTab
+  renderPoliticsTab,
+  renderCombatHud
 } from './ui.js';
 
 let state = loadGame() || createInitialState();
+let combat = null;
+let renderer = null;
+let rafId = null;
+let lastTs = 0;
+let judgmentTimer = null;
+let judgmentPending = false;
+
+function stopCombatLoop() {
+  if (rafId) {
+    cancelAnimationFrame(rafId);
+    rafId = null;
+  }
+  if (judgmentTimer) {
+    clearTimeout(judgmentTimer);
+    judgmentTimer = null;
+  }
+  judgmentPending = false;
+}
 
 function renderAllLudus() {
   renderHud(state);
@@ -182,6 +209,172 @@ function openRandomEventModal(evt) {
   });
 }
 
+function startMatch(templateId) {
+  const fighterId = document.getElementById('arena-fighter-select').value;
+  const fighter = state.gladiators.find((g) => g.id === fighterId && g.isAlive);
+  if (!fighter) {
+    showToast('Select a living gladiator to enter the arena!');
+    return;
+  }
+
+  const tpl = ENEMY_TEMPLATES.find((t) => t.id === templateId);
+  if (!tpl) return;
+
+  const enemy = createEnemyFromTemplate(tpl, state.day);
+  combat = new CombatEngine(fighter, enemy, tpl, state.crowdFavor);
+
+  document.getElementById('ludus-view').classList.add('hidden');
+  document.getElementById('combat-view').classList.remove('hidden');
+  document.getElementById('chk-auto-combat').checked = false;
+
+  const canvas = document.getElementById('arena-canvas');
+  const overlay = document.getElementById('arena-overlay');
+  if (!renderer) {
+    renderer = new ArenaRenderer(canvas, overlay);
+  } else {
+    renderer.resize();
+  }
+
+  renderCombatHud(combat);
+  startCombatLoop();
+  sound.victory();
+}
+
+function startCombatLoop() {
+  stopCombatLoop();
+  lastTs = performance.now();
+
+  const frame = (ts) => {
+    const dt = Math.min(0.05, (ts - lastTs) / 1000);
+    lastTs = ts;
+    if (combat && renderer) {
+      combat.update(dt);
+      renderer.render(combat, dt);
+      renderCombatHud(combat);
+      if (combat.isFinished && !judgmentPending) {
+        judgmentPending = true;
+        judgmentTimer = setTimeout(() => showJudgmentModal(), 750);
+      }
+    }
+    rafId = requestAnimationFrame(frame);
+  };
+  rafId = requestAnimationFrame(frame);
+}
+
+function showJudgmentModal() {
+  const c = combat;
+  if (!c) return;
+
+  if (c.winner === 'player') {
+    const goldReward = c.matchInfo.rewardGold + Math.round(c.crowdHype * 0.4);
+    const fameReward = c.matchInfo.rewardFame;
+
+    openModal(
+      '👍👎 Pollice Verso — Verdict of Victory!',
+      `<p><strong>${c.player.name}</strong> triumphed over <strong>${c.enemy.name}</strong>!</p>
+       <p class="muted">Crowd Hype: <strong>${Math.round(c.crowdHype)}%</strong> • Gold Earned: <strong>+${goldReward} 🪙</strong></p>
+       <p>Decide the fate of your fallen opponent:</p>`,
+      [
+        {
+          label: '👍 Spare (+10 Magistrate, +5 Morale)',
+          className: 'secondary-btn',
+          onClick: () => finishCombat('spare', goldReward, fameReward)
+        },
+        {
+          label: '👎 Execute (+15 Crowd, +25 Gold, +10 Fame)',
+          className: 'danger-btn',
+          onClick: () => finishCombat('execute', goldReward + 25, fameReward + 10)
+        }
+      ],
+      false
+    );
+  } else {
+    const survivalChance = Math.min(
+      0.95,
+      (state.crowdFavor * 0.5 + state.magistrateFavor * 0.5 + c.player.charisma * 2) / 115
+    );
+    const pct = Math.round(survivalChance * 100);
+
+    openModal(
+      '⚖️ Pollice Verso — Appeal for Mercy',
+      `<p><strong>${c.player.name}</strong> was defeated in the arena!</p>
+       <p>Based on Crowd Favor (${state.crowdFavor}) and Magistrate Favor (${state.magistrateFavor}), survival chance is: <strong>${pct}%</strong></p>`,
+      [
+        {
+          label: '🙏 Plead for Mercy (Await Verdict)',
+          className: 'primary-btn',
+          onClick: () => {
+            const survived = Math.random() < survivalChance;
+            finishCombat(survived ? 'survived_loss' : 'died', 15, 0);
+          }
+        }
+      ],
+      false
+    );
+  }
+}
+
+function finishCombat(outcome, goldReward, fameReward) {
+  const c = combat;
+  closeModal();
+  stopCombatLoop();
+  if (!c) return;
+
+  state.gold += goldReward;
+
+  if (outcome === 'spare' || outcome === 'execute') {
+    c.player.wins += 1;
+    c.player.fame += fameReward;
+    c.player.morale = Math.min(100, c.player.morale + 10);
+    if (outcome === 'spare') {
+      c.player.morale = Math.min(100, c.player.morale + 5);
+      state.magistrateFavor = Math.min(100, state.magistrateFavor + 10);
+      addLudusLog(
+        state,
+        `🏆 ${c.player.name} defeated ${c.enemy.name} and spared their life (+${goldReward} 🪙).`,
+        'good'
+      );
+    } else {
+      c.player.kills += 1;
+      state.crowdFavor = Math.min(100, state.crowdFavor + 15);
+      addLudusLog(
+        state,
+        `⚔️ ${c.player.name} claimed a ruthless victory over ${c.enemy.name} (+${goldReward} 🪙)!`,
+        'good'
+      );
+    }
+
+    if (c.matchInfo.isBoss) {
+      state.tournamentsWon += 1;
+      showToast('🏆 YOU WON THE REGIONAL TOURNAMENT!');
+    }
+
+    const leveled = grantXp(c.player, 65 + c.enemy.level * 15);
+    if (leveled) {
+      showToast(`🎉 ${c.player.name} leveled up! (+3 Stat Points)`);
+    }
+  } else if (outcome === 'survived_loss') {
+    c.player.hp = 12;
+    c.player.morale = Math.max(0, c.player.morale - 15);
+    addLudusLog(
+      state,
+      `🙏 ${c.player.name} was defeated, yet the Magistrate and crowd spared their life!`,
+      'funny'
+    );
+    showToast('The crowd and Magistrate granted mercy! Your gladiator survived.');
+  } else {
+    c.player.hp = 0;
+    c.player.isAlive = false;
+    addLudusLog(state, `💀 ${c.player.name} perished upon the arena sands...`, 'bad');
+    showToast(`${c.player.name} fell in the arena...`);
+  }
+
+  combat = null;
+  document.getElementById('combat-view').classList.add('hidden');
+  document.getElementById('ludus-view').classList.remove('hidden');
+  renderAllLudus();
+}
+
 function bindEvents() {
   // Navigation tabs
   document.querySelectorAll('.tab-btn').forEach((btn) => {
@@ -215,7 +408,7 @@ function bindEvents() {
     showToast(muted ? 'Sound muted.' : 'Sound unmuted.');
   });
 
-  // Start new game confirmation modal
+  // Start new game confirmation modal (cleans up active combat loop/timer if running)
   document.getElementById('btn-reset').addEventListener('click', () => {
     openModal(
       '↺ Start New Game',
@@ -226,9 +419,15 @@ function bindEvents() {
           label: 'Reset & Start',
           className: 'danger-btn',
           onClick: () => {
+            stopCombatLoop();
             clearSave();
             state = createInitialState();
             closeModal();
+            if (combat) {
+              combat = null;
+              document.getElementById('combat-view').classList.add('hidden');
+              document.getElementById('ludus-view').classList.remove('hidden');
+            }
             renderAllLudus();
             showToast('A new Ludus adventure begins!');
           }
@@ -264,12 +463,12 @@ function bindEvents() {
     }
   });
 
-  // Arena match placeholder until 3D Arena step
+  // Launch 3D Arena match
   document.getElementById('arena-matches-grid').addEventListener('click', (e) => {
     const btn = e.target.closest('[data-start-match]');
-    if (!btn || btn.disabled) return;
-    sound.click();
-    showToast('3D Arena will be added in the next step.');
+    if (btn && !btn.disabled) {
+      startMatch(btn.dataset.startMatch);
+    }
   });
 
   // Market purchases, inventory sales, and recruiting
@@ -340,6 +539,115 @@ function bindEvents() {
     showToast(res.msg);
     if (res.ok) sound.coin();
     renderAllLudus();
+  });
+
+  // On-screen tactical combat buttons
+  const btnGrid = document.getElementById('combat-btn-grid');
+  btnGrid.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-action]');
+    if (!btn || btn.disabled || !combat) return;
+    const act = btn.dataset.action;
+    if (act === 'quickAttack') combat.triggerAttack('player', 'quick');
+    else if (act === 'heavyAttack') combat.triggerAttack('player', 'heavy');
+    else if (act === 'dodge') combat.triggerDodge('player');
+    else if (act === 'taunt') combat.triggerTaunt('player');
+    else if (act === 'surrender') combat.surrender();
+  });
+
+  // Hold-to-block button (mouse and touch)
+  const blockBtn = btnGrid.querySelector('[data-action="block"]');
+  if (blockBtn) {
+    const setBlock = (val) => {
+      if (combat) combat.input.block = val;
+    };
+    blockBtn.addEventListener('mousedown', () => setBlock(true));
+    blockBtn.addEventListener('mouseup', () => setBlock(false));
+    blockBtn.addEventListener('mouseleave', () => setBlock(false));
+    blockBtn.addEventListener('touchstart', (e) => {
+      e.preventDefault();
+      setBlock(true);
+    });
+    blockBtn.addEventListener('touchend', () => setBlock(false));
+  }
+
+  // Semi-auto combat toggle
+  document.getElementById('chk-auto-combat').addEventListener('change', (e) => {
+    if (!combat) return;
+    combat.autoMode = e.target.checked;
+    renderCombatHud(combat);
+  });
+
+  // Real-time keyboard controls (WASD / Arrows + Space dodge + Shift block + Q taunt)
+  window.addEventListener('keydown', (e) => {
+    if (!combat || combat.isFinished) return;
+    if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) {
+      e.preventDefault();
+    }
+    if (e.code === 'KeyW' || e.code === 'ArrowUp') combat.input.up = true;
+    else if (e.code === 'KeyS' || e.code === 'ArrowDown') combat.input.down = true;
+    else if (e.code === 'KeyA' || e.code === 'ArrowLeft') combat.input.left = true;
+    else if (e.code === 'KeyD' || e.code === 'ArrowRight') combat.input.right = true;
+    else if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') combat.input.block = true;
+    else if (e.code === 'Space' && !combat.autoMode) {
+      const dx = (combat.input.right ? 1 : 0) - (combat.input.left ? 1 : 0);
+      const dz = (combat.input.down ? 1 : 0) - (combat.input.up ? 1 : 0);
+      combat.triggerDodge('player', dx, dz);
+    } else if (e.code === 'KeyQ' && !combat.autoMode) {
+      combat.triggerTaunt('player');
+    }
+  });
+
+  window.addEventListener('keyup', (e) => {
+    if (!combat) return;
+    if (e.code === 'KeyW' || e.code === 'ArrowUp') combat.input.up = false;
+    else if (e.code === 'KeyS' || e.code === 'ArrowDown') combat.input.down = false;
+    else if (e.code === 'KeyA' || e.code === 'ArrowLeft') combat.input.left = false;
+    else if (e.code === 'KeyD' || e.code === 'ArrowRight') combat.input.right = false;
+    else if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') combat.input.block = false;
+  });
+
+  // Mouse ground aiming and melee attacks (Left Click = Quick, Shift+Left / Right Click = Heavy)
+  const arenaCanvas = document.getElementById('arena-canvas');
+  arenaCanvas.addEventListener('mousemove', (e) => {
+    if (!combat || !renderer || combat.isFinished) return;
+    const pt = renderer.screenToGround(e.clientX, e.clientY);
+    if (pt) {
+      combat.input.aimX = pt.x;
+      combat.input.aimZ = pt.z;
+      combat.input.hasAim = true;
+    }
+  });
+
+  arenaCanvas.addEventListener('mouseleave', () => {
+    if (combat) combat.input.hasAim = false;
+  });
+
+  arenaCanvas.addEventListener('mousedown', (e) => {
+    if (!combat || combat.isFinished || combat.autoMode) return;
+    if (e.button === 0) {
+      combat.triggerAttack('player', e.shiftKey ? 'heavy' : 'quick');
+    } else if (e.button === 2) {
+      combat.triggerAttack('player', 'heavy');
+    }
+  });
+
+  arenaCanvas.addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+  });
+
+  // Camera mode toggle
+  const camBtn = document.getElementById('btn-cam-mode');
+  if (camBtn) {
+    camBtn.addEventListener('click', () => {
+      if (!renderer) return;
+      camBtn.textContent = renderer.cycleCameraMode();
+      sound.click();
+    });
+  }
+
+  // Responsive canvas resize
+  window.addEventListener('resize', () => {
+    if (renderer) renderer.resize();
   });
 }
 
