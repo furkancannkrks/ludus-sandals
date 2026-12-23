@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Ludus &amp; Sandals 3D — Gladiator School &amp; Arena</title>
+  <link rel="stylesheet" href="css/style.css">
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- Top HUD -->
+    <header class="top-hud">
+      <div class="brand-block">
+        <div class="brand-emblem" aria-hidden="true">⚔️</div>
+        <div>
+          <h1 class="brand-title">LUDUS &amp; SANDALS 3D</h1>
+          <p class="brand-sub" id="hud-day-info">Day 1 • 6 Days to Tournament</p>
+        </div>
+      </div>
+
+      <div class="resource-strip">
+        <div class="res-pill" title="Gold (Denarii)">
+          <span aria-hidden="true">🪙</span>
+          <span class="res-label">Gold</span>
+          <strong id="res-gold">240</strong>
+        </div>
+        <div class="res-pill" title="Food Rations">
+          <span aria-hidden="true">🍖</span>
+          <span class="res-label">Food</span>
+          <strong id="res-food">22</strong>
+        </div>
+        <div class="res-pill" title="Fresh Water">
+          <span aria-hidden="true">💧</span>
+          <span class="res-label">Water</span>
+          <strong id="res-water">22</strong>
+        </div>
+        <div class="res-pill" title="Magistrate Favor">
+          <span aria-hidden="true">🏛️</span>
+          <span class="res-label">Magistrate</span>
+          <strong id="res-magistrate">50</strong>
+        </div>
+        <div class="res-pill" title="Crowd Favor">
+          <span aria-hidden="true">🎭</span>
+          <span class="res-label">Crowd</span>
+          <strong id="res-crowd">50</strong>
+        </div>
+      </div>
+
+      <div class="hud-actions">
+        <button id="btn-mute" class="icon-btn" title="Toggle Sound" aria-label="Toggle Sound" type="button">🔊</button>
+        <button id="btn-reset" class="icon-btn danger-outline" title="Start New Game" aria-label="Start New Game" type="button">↺</button>
+      </div>
+    </header>
+
+    <!-- Ludus Management View -->
+    <main id="ludus-view">
+      <nav class="tab-bar" aria-label="Ludus Sections">
+        <div class="tab-group">
+          <button class="tab-btn active" data-tab="roster" type="button">🛡️ Roster &amp; Training</button>
+          <button class="tab-btn" data-tab="arena" type="button">⚔️ Arena &amp; Tournament</button>
+          <button class="tab-btn" data-tab="market" type="button">🏺 Market</button>
+          <button class="tab-btn" data-tab="politics" type="button">🏛️ Politics &amp; Ludus</button>
+        </div>
+        <button id="btn-next-day" class="primary-btn" type="button">☀️ End Day (+1 Day)</button>
+      </nav>
+
+      <!-- Tournament Alert Banner -->
+      <div id="tournament-banner" class="tournament-banner hidden"></div>
+
+      <!-- Tab 1: Roster & Training -->
+      <section id="tab-roster" class="tab-panel active">
+        <div class="panel-header">
+          <div>
+            <h2>Gladiator Roster</h2>
+            <p class="muted">Assign each gladiator a daily training or rest routine, ration share, and combat stance.</p>
+          </div>
+          <button id="btn-repair-all" class="secondary-btn" type="button">🔨 Repair All Armor</button>
+        </div>
+
+        <div id="roster-grid" class="roster-grid"></div>
+
+        <div class="card">
+          <h3>📜 Ludus Chronicle</h3>
+          <ul id="ludus-log-list" class="log-list"></ul>
+        </div>
+      </section>
+
+      <!-- Tab 2: Arena & Tournament -->
+      <section id="tab-arena" class="tab-panel">
+        <div class="panel-header">
+          <div>
+            <h2>3D Arena Schedule</h2>
+            <p class="muted">Select your champion, inspect the challenger, and step onto the 3D Colosseum sands! A Regional Tournament takes place every 7 days.</p>
+          </div>
+          <div class="fighter-selector-box">
+            <label for="arena-fighter-select">Fighter:</label>
+            <select id="arena-fighter-select" class="select-input"></select>
+          </div>
+        </div>
+        <div id="arena-matches-grid" class="matches-grid"></div>
+      </section>
+
+      <!-- Tab 3: Roman Market -->
+      <section id="tab-market" class="tab-panel">
+        <div class="panel-header">
+          <div>
+            <h2>Roman Market</h2>
+            <p class="muted">Stock up on provisions, buy weapons and absurd trinkets, or hire fresh gladiators.</p>
+          </div>
+        </div>
+
+        <div class="market-layout">
+          <div class="card">
+            <h3>🍖 Supplies &amp; Logistics</h3>
+            <div class="supply-grid">
+              <div class="supply-item">
+                <div>
+                  <strong>10x Food Pack</strong>
+                  <p class="muted">Keeps your gladiators fed and battle-ready.</p>
+                </div>
+                <button class="secondary-btn" data-buy-supply="food" type="button">Buy (30 🪙)</button>
+              </div>
+              <div class="supply-item">
+                <div>
+                  <strong>10x Fresh Water</strong>
+                  <p class="muted">Quenches thirst and preserves max stamina.</p>
+                </div>
+                <button class="secondary-btn" data-buy-supply="water" type="button">Buy (20 🪙)</button>
+              </div>
+              <div class="supply-item">
+                <div>
+                  <strong>5x Healing Salve</strong>
+                  <p class="muted">Restores +20 HP to all living gladiators.</p>
+                </div>
+                <button class="secondary-btn" data-buy-supply="medicine" type="button">Buy (45 🪙)</button>
+              </div>
+            </div>
+
+            <h3 class="mt-lg">🎒 Ludus Inventory</h3>
+            <div id="inventory-list" class="inventory-list"></div>
+          </div>
+
+          <div class="card">
+            <h3>⚔️ Equipment Stall</h3>
+            <div id="market-items-list" class="market-items-list"></div>
+
+            <h3 class="mt-lg">⛓️ Gladiator Recruits</h3>
+            <div id="market-recruits-list" class="recruits-list"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Tab 4: Politics & Ludus Upgrades -->
+      <section id="tab-politics" class="tab-panel">
+        <div class="panel-header">
+          <div>
+            <h2>Politics &amp; Ludus Upgrades</h2>
+            <p class="muted">Magistrate and crowd favor can spare your fallen gladiator's life when defeated in the arena.</p>
+          </div>
+        </div>
+
+        <div class="politics-grid">
+          <div class="card">
+            <h3>🏛️ Political Maneuvers</h3>
+            <div class="action-list">
+              <div class="action-row">
+                <div>
+                  <strong>Offer a "Donation" to the Magistrate</strong>
+                  <p class="muted">+15 Magistrate Favor. (He loves justice, and loves gold even more.)</p>
+                </div>
+                <button id="btn-bribe-magistrate" class="secondary-btn" type="button">60 🪙</button>
+              </div>
+              <div class="action-row">
+                <div>
+                  <strong>Free Wine &amp; Bread for the Citizens</strong>
+                  <p class="muted">+15 Crowd Favor and +8 Morale for the entire roster.</p>
+                </div>
+                <button id="btn-host-banquet" class="secondary-btn" type="button">50 🪙</button>
+              </div>
+              <div class="action-row">
+                <div>
+                  <strong>Hire a Street Bard</strong>
+                  <p class="muted">+5 Fame to all living gladiators and +10 Crowd Favor.</p>
+                </div>
+                <button id="btn-hire-bard" class="secondary-btn" type="button">40 🪙</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <h3>🏗️ Ludus Facilities</h3>
+            <div id="upgrades-list" class="action-list"></div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- 3D Arena Combat View -->
+    <main id="combat-view" class="hidden">
+      <div class="combat-topbar">
+        <div class="fighter-hud player-hud">
+          <div class="fighter-hud-head">
+            <strong id="c-player-name">Gladiator</strong>
+            <span id="c-player-stance" class="badge">Balanced</span>
+          </div>
+          <div class="bar-group">
+            <div class="bar-row"><span>HP</span><div class="bar-track"><div id="c-p-hp" class="bar-fill hp"></div></div><span id="c-p-hp-txt">0/0</span></div>
+            <div class="bar-row"><span>Armor</span><div class="bar-track"><div id="c-p-arm" class="bar-fill armor"></div></div><span id="c-p-arm-txt">0/0</span></div>
+            <div class="bar-row"><span>Stam</span><div class="bar-track"><div id="c-p-stm" class="bar-fill stamina"></div></div><span id="c-p-stm-txt">0/0</span></div>
+          </div>
+        </div>
+
+        <div class="combat-center-info">
+          <div class="round-pill" id="c-round-txt">0s • Distance: 0.0m</div>
+          <div class="hype-meter">
+            <span>🎭 Crowd Hype: <strong id="c-hype-txt">50%</strong></span>
+            <div class="bar-track"><div id="c-hype-bar" class="bar-fill hype"></div></div>
+          </div>
+          <div class="turn-indicator" id="c-turn-txt">Real-Time Combat</div>
+        </div>
+
+        <div class="fighter-hud enemy-hud">
+          <div class="fighter-hud-head">
+            <strong id="c-enemy-name">Opponent</strong>
+            <span id="c-enemy-level" class="badge danger">Lv. 1</span>
+          </div>
+          <div class="bar-group">
+            <div class="bar-row"><span>HP</span><div class="bar-track"><div id="c-e-hp" class="bar-fill hp"></div></div><span id="c-e-hp-txt">0/0</span></div>
+            <div class="bar-row"><span>Armor</span><div class="bar-track"><div id="c-e-arm" class="bar-fill armor"></div></div><span id="c-e-arm-txt">0/0</span></div>
+            <div class="bar-row"><span>Stam</span><div class="bar-track"><div id="c-e-stm" class="bar-fill stamina"></div></div><span id="c-e-stm-txt">0/0</span></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="canvas-wrapper">
+        <canvas id="arena-canvas"></canvas>
+        <canvas id="arena-overlay"></canvas>
+        <div class="arena-cam-bar">
+          <button id="btn-cam-mode" class="cam-pill-btn" type="button">🎥 Camera: 3D Action</button>
+          <span class="cam-hint">WASD: Move • Left/Right Click: Attack • Space: Dodge • Shift: Block • Q: Taunt</span>
+        </div>
+      </div>
+
+      <div class="combat-controls-grid">
+        <div class="card">
+          <div class="actions-header">
+            <h3>⚔️ Tactical Actions</h3>
+            <label class="auto-toggle">
+              <input type="checkbox" id="chk-auto-combat">
+              <span>Semi-Auto Combat</span>
+            </label>
+          </div>
+          <div class="combat-btn-grid" id="combat-btn-grid">
+            <button class="combat-btn primary" data-action="quickAttack" type="button">
+              <span class="cb-title">🗡️ Quick Strike</span>
+              <span class="cb-sub">Left Click • 10 Stam</span>
+            </button>
+            <button class="combat-btn danger" data-action="heavyAttack" type="button">
+              <span class="cb-title">🪓 Heavy Blow</span>
+              <span class="cb-sub">Right Click • 22 Stam</span>
+            </button>
+            <button class="combat-btn" data-action="dodge" type="button">
+              <span class="cb-title">💨 Dodge</span>
+              <span class="cb-sub">Space • 16 Stam</span>
+            </button>
+            <button class="combat-btn" data-action="block" type="button">
+              <span class="cb-title">🛡️ Hold Block</span>
+              <span class="cb-sub">Shift • -65% Dmg</span>
+            </button>
+            <button class="combat-btn accent" data-action="taunt" type="button">
+              <span class="cb-title">📣 Battle Cry</span>
+              <span class="cb-sub">Q Key • Charisma</span>
+            </button>
+            <button class="combat-btn muted-btn" data-action="surrender" type="button">
+              <span class="cb-title">🏳️ Surrender</span>
+              <span class="cb-sub">Beg for Mercy</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>📜 Arena Log</h3>
+          <ul id="combat-log-list" class="log-list combat-log-list"></ul>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <!-- Shared Modal (Random Events, Equipment, Level Up, Pollice Verso, Reset) -->
+  <div id="modal-backdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="modal-title">Title</h2>
+        <button id="modal-close-btn" class="icon-btn" type="button" aria-label="Close">✕</button>
+      </div>
+      <div id="modal-body" class="modal-body"></div>
+      <div id="modal-footer" class="modal-footer"></div>
+    </div>
+  </div>
+
+  <!-- Toast Notification Container -->
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+</body>
+</html>
