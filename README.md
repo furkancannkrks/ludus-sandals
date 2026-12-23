@@ -8,6 +8,7 @@ Opening `index.html` directly via double-click (`file://` protocol) will fail be
 
 1. **Python HTTP Server (Universal):** Open a terminal in the project root directory, run `python -m http.server 8000`, and navigate to `http://localhost:8000` in your browser.
 2. **VS Code Live Server:** Open the project folder in Visual Studio Code, right-click `index.html`, and select **Open with Live Server**.
+![alt text](image.png)
 
 An active internet connection is required so the browser can load Three.js r128 from the CDN.
 
